@@ -12,11 +12,13 @@
 # pad, including the area above its vdd/vss pins, so the tool may not place
 # the via there.
 #
-# All positions are measured as "depth": distance from the die edge, towards
-# the core. The IHP pads have their core-side rails on TopMetal1 (from the
-# LEF: vdd at depth 140-158 um, vss at 160-178 um); the core ring has VDD
-# outside (~214-219 um) and VSS inside (~221-226 um). Both are read from the
-# database, not hard-coded.
+# All positions are measured as "depth": distance from the outer edge of the
+# pad (the side of the bond pad), towards the core. The IHP pads have their
+# core-side rails on TopMetal1 (from the LEF: vdd at depth 140-158 um, vss at
+# 160-178 um); the core ring has VDD outside (~214-219 um) and VSS inside
+# (~221-226 um). Both are read from the database, not hard-coded. (The pads
+# sit 140 um inside the die, see or_padring.tcl: seen from the die edge,
+# every depth is 140 um larger.)
 # =============================================================================
 
 set ps_block [ord::get_db_block]
@@ -70,11 +72,29 @@ proc ps_pin_depth {master pin} {
    return $best
 }
 
-# Core ring of a net on one side: {layer d0 d1} (depth in um)
-proc ps_ring {net side} {
-   set dx0 [$::ps_die xMin]; set dy0 [$::ps_die yMin]
-   set dx1 [$::ps_die xMax]; set dy1 [$::ps_die yMax]
-   set cx [expr {($dx0+$dx1)/2}]; set cy [expr {($dy0+$dy1)/2}]
+# Does the pin of the pad master have a shape on this layer within the depth
+# range {d0 d1} (um)? Then a strap on that layer connects by overlap alone.
+proc ps_pin_on_layer {master pin layer d0 d1} {
+   foreach mp [[$master findMTerm $pin] getMPins] {
+      foreach box [$mp getGeometry] {
+         if {[$box getTechLayer] ne $layer} continue
+         set b0 [expr {[$box yMin]/double($::ps_dbu)}]
+         set b1 [expr {[$box yMax]/double($::ps_dbu)}]
+         if {$b0 < $d1 && $b1 > $d0} { return 1 }
+      }
+   }
+   return 0
+}
+
+# Core ring of a net on the side of a pad: {layer d0 d1} (depth in um from
+# the outer edge of the pad)
+proc ps_ring {net inst} {
+   set side [ps_side $inst]
+   set bb  [$inst getBBox]
+   set dx0 [$bb xMin]; set dy0 [$bb yMin]
+   set dx1 [$bb xMax]; set dy1 [$bb yMax]
+   set cx [expr {([$::ps_die xMin]+[$::ps_die xMax])/2}]
+   set cy [expr {([$::ps_die yMin]+[$::ps_die yMax])/2}]
    foreach sw [$net getSWires] {
       foreach b [$sw getWires] {
          if {[$b isVia] || [$b getWireShapeType] ne "RING"} continue
@@ -105,14 +125,45 @@ proc ps_conflict {layer rect other_net} {
    return 0
 }
 
-# Array of TopVia2 (TopMetal1 <-> TopMetal2) inside a rectangle (dbu)
-proc ps_vias {swire rect} {
+# TopVia2 of a net that already exist near a rectangle (dbu): their boxes
+# (landing pads), grown by a small margin. A new via whose box touches one of
+# them is left out: two via arrays on top of each other merge into wrong
+# shapes (DRC TV2.a width, TV2.b spacing). The margin keeps the cut spacing:
+# landing pads 1.9 um apart -> cuts 1.0 um apart, rule 1.06 um.
+proc ps_existing_vias {net rect} {
+   lassign $rect x0 y0 x1 y1
+   set m [expr {round(0.1 * $::ps_dbu)}]
+   set boxes {}
+   foreach sw [$net getSWires] {
+      foreach b [$sw getWires] {
+         if {![$b isVia]} continue
+         set v [$b getTechVia]
+         if {$v eq "NULL"} { set v [$b getBlockVia] }
+         if {$v eq "NULL" || [$v getBottomLayer] ne $::ps_tm1 || [$v getTopLayer] ne $::ps_tm2} continue
+         if {[$b xMax] < $x0 || [$b xMin] > $x1 || [$b yMax] < $y0 || [$b yMin] > $y1} continue
+         lappend boxes [list [expr {[$b xMin]-$m}] [expr {[$b yMin]-$m}] \
+                             [expr {[$b xMax]+$m}] [expr {[$b yMax]+$m}]]
+      }
+   }
+   return $boxes
+}
+
+# Array of TopVia2 (TopMetal1 <-> TopMetal2) inside a rectangle (dbu),
+# leaving out the places where the net already has a TopVia2
+proc ps_vias {swire rect net} {
    lassign $rect x0 y0 x1 y1
    set p [expr {round($::via_pitch * $::ps_dbu)}]
    set h [expr {round($::via_half  * $::ps_dbu)}]
+   set existing [ps_existing_vias $net $rect]
    set n 0
    for {set x [expr {$x0+$h}]} {$x <= $x1-$h} {incr x $p} {
       for {set y [expr {$y0+$h}]} {$y <= $y1-$h} {incr y $p} {
+         set free 1
+         foreach e $existing {
+            lassign $e ex0 ey0 ex1 ey1
+            if {$x-$h < $ex1 && $x+$h > $ex0 && $y-$h < $ey1 && $y+$h > $ey0} { set free 0; break }
+         }
+         if {!$free} continue
          odb::dbSBox_create $swire $::ps_via $x $y STRIPE
          incr n
       }
@@ -128,8 +179,12 @@ proc ps_vias {swire rect} {
 #     TopMetal1 (for vdd: the vss band)        -> TopMetal1 not allowed
 #   - the target ring is the inner one, the other ring lies in between, on
 #     the ring layer of this side              -> ring layer not allowed
-#   A via array is added where the strap changes layer: at the pad pin
-#   (TopMetal1) and at the ring (if the ring is on the other layer).
+#   A via array is added where the strap changes layer: at the ring (if the
+#   ring is on the other layer) and at the pad, but only if the pad has no
+#   pin shape on the strap layer there. The IHP power pads have their rail
+#   on TopMetal1 and TopMetal2 (with their own TopVia2 in between): a
+#   TopMetal2 strap simply overlaps it. Our own vias on top of the pad's
+#   vias merged into wrong shapes (DRC TV2.a / TV2.b).
 # -----------------------------------------------------------------------------
 
 set ps_count 0
@@ -145,8 +200,8 @@ foreach inst [$ps_block getInsts] {
    set other_net [$ps_block findNet $other_name]
    lassign [ps_pin_depth $master $pin]       pin_d0 pin_d1
    lassign [ps_pin_depth $master $other_pin] oth_d0 oth_d1
-   lassign [ps_ring $net $side]              ring_layer ring_d0 ring_d1
-   lassign [ps_ring $other_net $side]        oring_layer oring_d0 oring_d1
+   lassign [ps_ring $net $inst]              ring_layer ring_d0 ring_d1
+   lassign [ps_ring $other_net $inst]        oring_layer oring_d0 oring_d1
 
    set allowed {}
    foreach layer [list $ps_tm1 $ps_tm2] {
@@ -170,11 +225,11 @@ foreach inst [$ps_block getInsts] {
    set sw [odb::dbSWire_create $net ROUTED]
    odb::dbSBox_create $sw $layer {*}$rect STRIPE
    set nv 0
-   if {$layer ne $ps_tm1} {
-      incr nv [ps_vias $sw [ps_rect $inst $u [expr {$u+$strap_width}] $pin_d0 $pin_d1]]
+   if {$layer ne $ps_tm1 && ![ps_pin_on_layer $master $pin $layer $pin_d0 $pin_d1]} {
+      incr nv [ps_vias $sw [ps_rect $inst $u [expr {$u+$strap_width}] $pin_d0 $pin_d1] $net]
    }
    if {$layer ne $ring_layer} {
-      incr nv [ps_vias $sw [ps_rect $inst $u [expr {$u+$strap_width}] $ring_d0 $ring_d1]]
+      incr nv [ps_vias $sw [ps_rect $inst $u [expr {$u+$strap_width}] $ring_d0 $ring_d1] $net]
    }
    puts [format "Strap %-12s %s side %s: %s, depth %.1f-%.1f um, %d vias" \
       [$inst getName] $net_name $side [$layer getName] $pin_d0 $ring_d1 $nv]

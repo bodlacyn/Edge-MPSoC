@@ -19,18 +19,22 @@ Check that the plugin is available:
 yosys -m slang -p "help read_slang"
 ```
 
-- **IHP SG13G2 PDK** ([IHP-Open-PDK](https://github.com/IHP-GmbH/IHP-Open-PDK)), pinned commit, only the digital parts (~300 MB):
+- **IHP SG13G2 PDK** ([IHP-Open-PDK](https://github.com/IHP-GmbH/IHP-Open-PDK)), pinned commit, only the digital parts (~300 MB), including the KLayout setup for the `gds` stage (seal ring, fill, DRC / LVS rule decks, and the PCell library they need):
 
 ```bash
 asic/ihp130/scripts/install_ihp_pdk.sh        # into /opt/pdks (sudo if needed)
 export PDK_ROOT=/opt/pdks
 ```
 
-- **Wire resistance / capacitance data** from [OpenROAD-flow-scripts](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts) (ORFS), pinned commit, a few files only. The IHP PDK has no parasitic data for OpenROAD; ORFS maintains it for its IHP platform: `setRC.tcl` (R and C per µm for every layer and via, calibrated against the extraction; used for the wire estimates from placement to global routing) and `IHP_rcx_patterns.rules` (extraction rules for OpenRCX, stage `final`). Installed next to the PDK, found through `PDK_ROOT`:
+Installed with an older version of the script? Run it again: it notices the missing files and downloads the PDK again.
+
+- **Wire resistance / capacitance data** from [OpenROAD-flow-scripts](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts) (ORFS), pinned commit, a few files only. The IHP PDK has no parasitic data for OpenROAD; ORFS maintains it for its IHP platform: `setRC.tcl` (R and C per µm for every layer and via, calibrated against the extraction; used for the wire estimates from placement to global routing) and `IHP_rcx_patterns.rules` (extraction rules for OpenRCX, stage `final`). Also the bond pad (`bondpad_70x70`, LEF and GDS): the IHP pad cells have none. Installed next to the PDK, found through `PDK_ROOT`:
 
 ```bash
 asic/ihp130/scripts/install_orfs_ihp_data.sh  # into $PDK_ROOT/ORFS-ihp-sg13g2
 ```
+
+As for the PDK: run it again after an update, missing files are downloaded.
 
 - **OpenROAD** (place and route), which also brings **OpenSTA** (`sta`, static timing analysis). Prebuilt Ubuntu packages (22.04, 24.04) from [OpenROAD VaultLink](https://vaultlink.precisioninno.com), pinned version, installed with apt (needs sudo; pass `latest` for the newest release):
 
@@ -39,7 +43,12 @@ asic/ihp130/scripts/install_openroad.sh
 openroad -version
 ```
 
-Tools for later steps: KLayout (GDS).
+- **KLayout** (GDS merge, seal ring, fill; later DRC and LVS), pinned to the version the PDK tests its rule decks with (0.30.5). Prebuilt Ubuntu package (22.04, 24.04) from [klayout.de](https://www.klayout.de/build.html), installed with apt (needs sudo), plus a Python environment in `/opt/klayout-venv` with the same KLayout version and the packages of the PDK DRC / LVS scripts:
+
+```bash
+asic/ihp130/scripts/install_klayout.sh
+klayout -b -v
+```
 
 ## Run
 
@@ -55,16 +64,96 @@ cd asic/ihp130
 ./run.sh repair     # OpenROAD repair_design (needs the placement)
 ./run.sh cts        # OpenROAD clock tree synthesis + repair_timing (needs repair)
 ./run.sh grt        # OpenROAD global routing + repair + antennas (needs cts)
-./run.sh drt        # OpenROAD detailed routing + antennas + fillers (needs grt, about 30 min)
-./run.sh final      # extraction + final timing / power at typ, fast, slow (needs drt, about 3 min)
+./run.sh drt        # OpenROAD detailed routing + antennas + fillers (needs grt, 30–50 min)
+./run.sh final      # extraction + final timing / power at typ, fast, slow (needs drt, 5–8 min)
+./run.sh lec        # logic equivalence: synthesis netlist vs. final netlist (needs final, 30–50 min)
+./run.sh gds        # layout for the fab: build/gds/<top>.gds (needs drt, 30–60 min)
+./run.sh drc        # design rule check of the GDS (needs gds, 1.5–2.5 h)
+./run.sh lvs        # layout versus schematic: GDS vs. final netlist (needs gds, 1.5–2.5 h)
+./run.sh report     # all results in build/report/ + one archive to copy (needs the stages before)
 ./run.sh corners    # check: timing and power of 6_cts at typ, fast, slow (not in the default run)
 ```
 
-Optional settings (environment variables): `PDK_ROOT` (default `/opt/pdks`), `CLK_PERIOD_PS` (synthesis target clock period, default `10000` = 100 MHz), `STA_CORNERS` (default `"typ slow"`), `PADS` (`1` = whole chip with I/O pad ring, default; `0` = core only, see [Pad ring](#whole-chip-with-io-pad-ring-pads1)), `DIE_SIZE` (die edge in µm, default `2200` with pads, `1800` without), `CORE_MARGIN` (die-to-core margin in µm, default `230` with pads, `30` without), `THREADS` (threads for detailed routing, default all CPU cores), `OPENROAD` (executable, default `openroad`), `TOP`, `BUILD_DIR`.
+Optional settings (environment variables): `PDK_ROOT` (default `/opt/pdks`), `CLK_PERIOD_PS` (synthesis target clock period, default `10000` = 100 MHz), `STA_CORNERS` (default `"typ slow"`), `PADS` (`1` = whole chip with I/O pad ring, default; `0` = core only, see [Pad ring](#whole-chip-with-io-pad-ring-pads1)), `DIE_SIZE` (die edge in µm, default `2480` with pads, `1800` without), `CORE_MARGIN` (die-to-core margin in µm, default `370` with pads, `30` without), `THREADS` (threads for detailed routing, default all CPU cores), `OPENROAD` / `KLAYOUT` (executables, default `openroad` / `klayout`), `KLAYOUT_PYTHON` (Python with the klayout package for the PDK DRC script, default `/opt/klayout-venv/bin/python`), `DRC_PARTS` (DRC processes in parallel, default `4`, each needs 2–3 GB RAM), `EQY` (Yosys EQY executable, default `eqy`, OSS CAD Suite), `LEC_JOBS` (LEC proofs in parallel, default all CPU cores), `TOP`, `BUILD_DIR`.
 
 ```bash
 PADS=0 ./run.sh floorplan pdn pins place repair cts grt drt final   # core only, pins at the die edge
 ```
+
+**Stage `gds`** (new, description of the results follows): five steps, each with its own file in `build/gds/`, so every step can be opened in KLayout:
+
+1. `<top>.def`: the routed layout exported from OpenROAD (`scripts/or_gds.tcl`)
+2. `<top>_merged.gds`: merged with the layouts of the library cells (standard cells, SRAMs, pads, bond pads) in KLayout (`scripts/kl_gds.py`)
+3. `<top>_seal.gds`: plus the seal ring around the die edge (PDK script `sealring.py`; whole chip only)
+4. `<top>.gds`: plus metal and active fill (the PDK fill scripts, run by `scripts/kl_fill.py`; most of the 25 min). This is the file for the fab. The metal fill is denser than the PDK default on Metal2/3 (0.42 µm between fill squares instead of 1.5–2 µm, the minimum of the rules) and Metal4 (1.0 µm), because the dense core otherwise has too little metal in some 800 × 800 µm windows (DRC `M2Fil.h`, `M3Fil.h`, `M4Fil.h`); Metal4/5 must not exceed 60 % for the whole chip (`M4.k`, `M5.k`).
+5. `<top>.png`: picture of the final layout.
+
+Open the result in KLayout (with the IHP layer colours; press `*` to see inside the cells):
+
+```bash
+scripts/open_gds.sh          # final layout, build/gds/chip_top.gds
+scripts/open_gds.sh merged   # or: seal, or any GDS file
+```
+
+The pads now sit 140 µm inside the die (70 µm free for the seal ring, 70 µm bond pads), so the die grew from 2200 to 2480 µm; the core keeps its size. The whole-chip results below are from the 2480 µm die.
+
+**Memory:** the active fill (step 4) needs about 23 GB of RAM in the PDK script. On a machine with less, the fill is killed by the system (`Killed`, see `sudo dmesg`). Run the `gds` stage on a machine with enough memory (see [below](#run-on-a-server-look-at-the-results-on-your-own-computer)).
+
+**Stage `lec`:** logic equivalence check with Yosys EQY. Place & route changes the netlist (buffers, resized cells, swapped pins, cloned gates, clock tree, hold delay cells, antenna diodes); LEC proves that the final netlist `build/pnr/9_final.v` still has the function of the synthesis netlist. Cell functions come from the liberty file, SRAMs and pads are black boxes, cells without logic (fillers, decaps, antenna diodes, bond pads, pad ring corners and fillers) are removed first. EQY cuts both netlists at the signals with the same name (OpenROAD keeps the flip-flop names) into about 34,000 pieces and proves each with a SAT solver. Result in `build/lec/summary.rpt` (`EQUIVALENT`, or the pieces that failed; their Verilog in `build/lec/failed/`). Checked once on purpose: one NAND gate replaced by a NOR in the final netlist, LEC reported exactly that piece.
+
+**Stage `lvs`:** layout versus schematic with the PDK rule deck in KLayout. The reference netlist comes from OpenROAD (`write_cdl`, `scripts/or_lvs.tcl`) plus the SPICE netlists of the libraries (each subcircuit once: the two SRAM netlists share building blocks); decap cells are included, they contain transistors. The IHP pads and SRAM macros are black boxes (`scripts/lvs_deck.py` writes a copy of the PDK deck with `blank_circuit`): their own layouts do not match their own CDL netlists with the KLayout deck (ESD clamps, diodes, some SRAM blocks), and KLayout then skips every cell that contains them, i.e. the whole chip. As black boxes, their connections are compared, not their inside; all standard cells and all wiring are compared down to the transistors. The seal ring and the guard rings of the pad ring touch the substrate; the deck extracts them as substrate ties (`ptap1`) on the chip level. They are not part of the OpenROAD netlist and are removed there (the cells keep theirs). Result in `build/lvs/summary.rpt`, details in `build/lvs/<top>.lvsdb` (KLayout: netlist browser).
+
+**Stage `drc`:** the PDK rule deck (`run_drc.py`, minimum rule set of the foundry precheck) checks every shape of `build/gds/<top>.gds`. Results in `build/drc/`: `summary.rpt` (violations per rule) and `<top>_<top>_full.lyrdb` (all markers). `scripts/open_gds.sh` loads the markers together with the layout (KLayout: Tools → Marker Browser).
+
+### Run on a server, look at the results on your own computer
+
+Some stages need more memory and time than a typical laptop, PC or virtual machine (VM) has. Measured for the whole chip (`PADS=1`) on a server with 48 cores:
+
+| Stage | Runtime | Peak memory | On a laptop / PC / VM with 16 GB RAM |
+|---|---|---|---|
+| `synth` … `grt` | a few minutes each | a few GB | fine |
+| `drt` | 30–50 min | about 6 GB | fine, slower with fewer cores |
+| `final` | 5–8 min | a few GB | fine |
+| `gds` | 30–60 min (almost all in the fill) | **about 23 GB** (active fill) | **killed** (out of memory), even with 24 GB |
+| `lec` | 30–50 min (one proof per CPU core) | about 2 GB, plus about 4 GB of temporary files | possible with `LEC_JOBS=4`, but several hours |
+| `drc` | 1.5–2.5 h (two rule tables take almost all of it) | 2–3 GB per part (`DRC_PARTS`, default 4) | possible with `DRC_PARTS=2`, but slow (several hours) |
+| `lvs` | 1.5–2.5 h (one process, 2/3 of it extraction) | about 5 GB | possible, slower |
+| `report` | seconds | small | fine |
+
+Looking at the results needs neither. So the recommended way of working is: run the flow on a server, copy the results to your own computer and look at them there (KLayout, `openroad -gui`, the report). On your own computer the stages up to `final` still work, for example to try something quickly; `gds` and `drc` belong on the server.
+
+1. On the server: `./run.sh` (all stages, ends with `report`), or `./run.sh report` after single stages.
+2. The report stage collects everything in `build/report/` and packs it into one file: `build/report_<top>_<date>_<commit>.tar.gz` (about 50 MB). Copy this file (`scp`, or drag and drop from a mounted drive).
+3. On your computer (with this repository, the PDK and KLayout installed), unpack the archive into `asic/ihp130/build/`. That is where the report stage itself writes, and git ignores `build/`, so the files do not show up as changes in your checkout. The archive contains only the folder `report/`; your own `build/synth`, `build/pnr`, `build/gds` stay untouched.
+
+```bash
+cd asic/ihp130
+mkdir -p build
+tar -xzf /path/to/report_chip_top_<date>_<commit>.tar.gz -C build   # -> build/report/
+cat build/report/summary.md                                         # or a Markdown viewer
+scripts/open_gds.sh build/report/files/chip_top.gds                 # layout + DRC markers
+openroad -gui                                                       # then: read_db build/report/files/8_drt.odb
+```
+
+A later `./run.sh report` on your own computer overwrites `build/report/`. To keep the server results next to your own, unpack them into a separate folder:
+
+```bash
+mkdir -p build/server
+tar -xzf /path/to/report_chip_top_<date>_<commit>.tar.gz -C build/server   # -> build/server/report/
+scripts/open_gds.sh build/server/report/files/chip_top.gds
+```
+
+Content of the report:
+
+| File | Content |
+|------|---------|
+| `summary.md` | one page: chip size and utilization, timing per corner (setup / hold slack, f_max, slew violations, power), IR drop, DRC violations per rule, runtime per stage, versions of flow (git commit), PDK, tools |
+| `images/` | layout picture of every stage (`1_floorplan.png` … `8_drt.png`) and of the final GDS (`10_gds.png`) |
+| `files/<top>.gds` | final layout (with seal ring and fill) |
+| `files/<top>_drc.lyrdb` | DRC markers |
+| `files/8_drt.odb` | routed design for `openroad -gui` |
+| `files/9_final.v` | final netlist |
+| `synth/`, `sta/`, `pnr/`, `gds/`, `drc/` | reports and logs of the stages |
 
 Results are written to `asic/ihp130/build/`:
 
@@ -151,7 +240,11 @@ Results are written to `asic/ihp130/build/`:
 | 5g. Global routing + repair + antennas | OpenROAD | done |
 | 5h. Detailed routing + antennas + fillers | OpenROAD | done |
 | 5i. Extraction + final timing / power (typ, fast, slow) | OpenROAD (OpenRCX, OpenSTA) | done |
-| 6. GDS export (+ bond pads, seal ring) | KLayout | planned |
+| 6. Logic equivalence: final netlist vs. synthesis netlist | Yosys EQY | done |
+| 7. GDS: merge, seal ring, fill (bond pads in the floorplan) | KLayout + PDK scripts | done |
+| 8. Design rule check (DRC) | KLayout + PDK rule deck | done |
+| 9. Layout versus schematic (LVS) | KLayout + PDK rule deck | done |
+| 10. Report: all results in one folder and archive | Python | done |
 
 ## Folder structure
 
@@ -343,7 +436,7 @@ To see which cells belong to which top-level module (NPU, PicoRV32, crossbar, ..
 
 The floorplan decides the "map" of the chip before any standard cell is placed:
 
-1. **Die and core**: a square die (`DIE_SIZE`, default 1800 µm core only, 2200 µm with pads); the core is the inner area for cells, `CORE_MARGIN` (30 µm, with pads 230 µm) away from the edge. The margin stays free for the power ring and pins (or the pad ring).
+1. **Die and core**: a square die (`DIE_SIZE`, default 1800 µm core only, 2480 µm with pads); the core is the inner area for cells, `CORE_MARGIN` (30 µm, with pads 370 µm) away from the edge. The margin stays free for the power ring and pins (or the pad ring, bond pads and seal ring).
 2. **Rows and tracks**: the core is filled with rows of `CoreSite` (0.48 × 3.78 µm, from the cell LEF): every standard cell is one row high. `make_tracks` creates the routing grid per metal layer from the tech LEF.
 3. **Pad ring** (only with pads): `scripts/or_padring.tcl`, see [Whole chip with I/O pad ring](#whole-chip-with-io-pad-ring-pads1).
 4. **SRAM macros**: placed by hand. Both macro types have all signal pins on the bottom edge (Metal2), and the pins must face standard cells.
@@ -623,23 +716,45 @@ Until now every wire was estimated. Now the wires exist: **extraction** (OpenRCX
 
 The stage only reports, it changes nothing in the layout.
 
-**First lesson: the wire estimate was too optimistic.** The first extraction of a layout from the earlier flow gave −2.2 ns setup slack at the typical corner, where the global routing estimate had shown −0.04 ns. Up to then, the flow estimated wire resistance and capacitance from the tech LEF (`set_wire_rc -layer Metal3`); these values were too low, so placement, repair and CTS optimized against wires that were too fast. ORFS has calibrated values for IHP (`setRC.tcl`): on the same layout they estimated −2.6 ns, close to the extraction. The flow now uses them in all stages before routing (`set_wire_models` in `or_setup.tcl`). Result after a new run from placement (with the hold margins below): −0.35 ns (whole chip) / −0.14 ns (core only) instead of −2.2 ns at the typical corner. All stage results above are from this run. With the realistic wires the earlier stages look worse than before (e.g. setup after CTS −0.64 ns instead of +0.02 ns), but their numbers now predict the result after routing.
+**First lesson: the wire estimate was too optimistic.** The first extraction of a layout from the earlier flow gave −2.2 ns setup slack at the typical corner, where the global routing estimate had shown −0.04 ns. Up to then, the flow estimated wire resistance and capacitance from the tech LEF (`set_wire_rc -layer Metal3`); these values were too low, so placement, repair and CTS optimized against wires that were too fast. ORFS has calibrated values for IHP (`setRC.tcl`): on the same layout they estimated −2.6 ns, close to the extraction. The flow now uses them in all stages before routing (`set_wire_models` in `or_setup.tcl`). Result after a new run from placement (with the hold margins below): −0.35 ns (whole chip, then 2200 µm die) / −0.14 ns (core only) instead of −2.2 ns at the typical corner. All stage results above are from this run. With the realistic wires the earlier stages look worse than before (e.g. setup after CTS −0.64 ns instead of +0.02 ns), but their numbers now predict the result after routing.
 
 **Second lesson: hold at the SRAM inputs.** With the real wires, a few SRAM inputs (data and address of the FIFO and exec SRAM macros, hold time 0.4–0.5 ns) missed hold by up to 0.06 ns at the fast corner. The last repair before routing (`or_grt.tcl`) now uses larger margins: `-hold_margin 0.15 -setup_margin 0.1` (CTS stage: 0.05 ns).
 
-Results (whole chip, `PADS=1`, extracted parasitics):
+Results (whole chip, `PADS=1`, 2480 µm die, extracted parasitics):
 
 | Corner | Setup WNS | Violating endpoints | Hold WNS | Max. frequency `sys_clk` | Slew / cap violations | Power |
 |---|---|---|---|---|---|---|
-| typ (1.20 V, 25 °C) | **−0.35 ns** | 5 | +0.041 ns | **96.7 MHz** | 1 / 0 | 77 mW |
-| fast (1.32 V, −40 °C) | +3.14 ns | 0 | +0.013 ns | 146 MHz | 0 / 0 | 101 mW |
-| slow (1.08 V, 125 °C) | **−6.39 ns** | 1,651 | +0.002 ns | **61 MHz** | 24 / 0 | 61 mW |
+| typ (1.20 V, 25 °C) | **−1.20 ns** | 18 | +0.097 ns | **89.3 MHz** | 2 / 0 | 77 mW |
+| fast (1.32 V, −40 °C) | +2.62 ns | 0 | +0.012 ns | 136 MHz | 0 / 0 | 101 mW |
+| slow (1.08 V, 125 °C) | **−7.73 ns** | 1,675 | +0.125 ns | **56.4 MHz** | 17 / 0 | 61 mW |
 
-Core only (`PADS=0`): typ −0.14 ns (98.7 MHz), slow −6.07 ns (62 MHz); one hold endpoint at the fast corner misses by 2 ps. IR drop (typ, whole chip): 20.0 mV VDD / 17.9 mV VSS (1.7 % / 1.5 %). SPI outputs (25 MHz, typ): +10.6 ns slack.
+Core only (`PADS=0`, 1800 µm die): typ −0.14 ns (98.7 MHz), slow −6.07 ns (62 MHz); one hold endpoint at the fast corner misses by 2 ps. IR drop (typ, whole chip): 22.2 mV VDD / 16.3 mV VSS (1.85 % / 1.36 %). SPI outputs (25 MHz, typ, 2200 µm die): +10.6 ns slack.
 
 - **Hold is met at all corners** (whole chip): the chip works at any clock frequency up to its setup limit.
-- **100 MHz is not reached** with the real wires: about 97 MHz at the typical corner, **61 MHz guaranteed** at the slow corner. The remaining paths are long logic paths (about 80 cells, e.g. into the SRAMs and through the crossbar); the last repair could not shorten them further. 100 MHz needs RTL changes (pipeline stages), or the chip is specified for a lower clock.
-- **Slew violations at the slow corner** (24): 15 SRAM inputs (limit 0.60 ns at the slow corner, up to 0.78 ns) and three weak gates with their inputs (2.8 ns vs. 2.51 ns limit). Repair runs at the typical corner only; a multi-corner repair would fix them.
+- **100 MHz is not reached** with the real wires: about 89 MHz at the typical corner, **56 MHz guaranteed** at the slow corner (2200 µm die: 97 / 61 MHz; same core and scripts, the last repair before routing ended at −1.75 instead of −0.87 ns: repair is a heuristic, small changes of the floorplan change its result). The remaining paths are long logic paths (about 80 cells, e.g. into the SRAMs and through the crossbar); the last repair could not shorten them further. 100 MHz needs RTL changes (pipeline stages), or the chip is specified for a lower clock.
+- **Slew violations at the slow corner** (17): 11 SRAM inputs (limit 0.60 ns at the slow corner, up to 0.82 ns) and 6 inputs of weak gates (up to 2.82 ns vs. 2.51 ns limit). Repair runs at the typical corner only; a multi-corner repair would fix them.
+
+### Stage 10: sign-off (lec, gds, drc, lvs)
+
+The stages after `final` build the GDS for the foundry and check it (how they work: [Run](#run)). Results of a complete run from `synth` to `report` (whole chip, 2480 µm die, commit `6859715`):
+
+| Check | Result |
+|---|---|
+| DRC (PDK minimum rule set, 82 rules) | **0 violations** |
+| LEC (synthesis netlist vs. `9_final.v`) | **equivalent**, 34,185 partitions proved |
+| LVS (GDS vs. `9_final.v`, pads and SRAMs as black boxes) | **match**, all 63 circuits (chip and 62 cell types) |
+
+The way to a clean DRC:
+
+| Run | Change | Violations |
+|---|---|---|
+| 1 | die 2480 µm with bond pads and seal ring space | 1,426: `TV2.a/b` 1,414 (pad straps), `M2Fil.h`/`M3Fil.h`/`M4Fil.h` 12 windows (density) |
+| 2 | no strap vias where the VDD pad has its own pins on both top metals; denser metal fill (`kl_fill.py`) | 18 (`TV2`, all where the west straps meet the core ring) |
+| 3 | no strap vias where the net already has a via (placed by `pdngen`) | **0** |
+
+- **LEC** found exactly one failed partition when one NAND gate in `9_final.v` was replaced by a NOR on purpose: the check does find errors.
+- **LVS** first left two differences on the chip level: the substrate ties of the seal ring and of the pad ring (`ptap1`), which the OpenROAD netlist cannot contain. They are removed on the chip level (`lvs_deck.py`), then the netlists match.
+- **Runtimes** on a 48-core server (two runs): `lec` 30–50 min, `gds` 30–60 min, `drc` 1.5–2.5 h, `lvs` 1.5–2.5 h; together about 4–6 h. They vary with the load of the server.
 
 ### Whole chip with I/O pad ring (PADS=1)
 
@@ -674,30 +789,30 @@ Pads are 80 µm wide and 180 µm deep. Neighbouring pad cells touch (**abutment*
 
 To see a strap: `load_checkpoint 2_pdn`, `gui::zoom_to 480 120 600 240` (VDD pad on the south edge).
 
-Changes in the other stages with pads: die 2200 µm and core margin 230 µm (180 µm pads + 50 µm for the power ring and the wires from the pads; the core keeps its size), the PDN ring is connected to the pad rails by straps instead of being the supply pins, the pin stage is skipped, and all timing and power includes the pad cells (corner `PNR_CORNER` also selects the pad library: 3.3 V typ, 3.0 V slow, 3.6 V fast).
+Changes in the other stages with pads: die 2480 µm and core margin 370 µm (70 µm seal ring space + 70 µm bond pads + 180 µm pads + 50 µm for the power ring and the wires from the pads; the core keeps its size), the PDN ring is connected to the pad rails by straps instead of being the supply pins, the pin stage is skipped, and all timing and power includes the pad cells (corner `PNR_CORNER` also selects the pad library: 3.3 V typ, 3.0 V slow, 3.6 V fast).
 
 Results, core only vs. whole chip (typical corner):
 
 | | Core only (`PADS=0`) | Whole chip (`PADS=1`) |
 |---|---|---|
-| Die area | 1.8 × 1.8 mm = 3.24 mm² | 2.2 × 2.2 mm = **4.84 mm²** |
+| Die area | 1.8 × 1.8 mm = 3.24 mm² | 2.48 × 2.48 mm = **6.15 mm²** |
 | Core area | 3.02 mm² | 3.02 mm² |
 | Pad ring cells | – | 161 (32 pads, 4 corners, 125 fillers), 1.45 mm² |
-| IR drop VDD / VSS (after placement) | 5.4 mV / 9.0 mV | **24.6 mV / 22.2 mV** (2.1 % / 1.9 %) |
+| IR drop VDD / VSS (after placement) | 5.4 mV / 9.0 mV | **19.7 mV / 17.8 mV** (1.6 % / 1.5 %) |
 | Power (after placement) | 70 mW | 77 mW |
-| Setup slack: place / repair / CTS | −144.4 / −6.85 / −0.644 ns | −161.2 / −7.34 / −1.263 ns |
-| Setup slack: grt before / after repair | −1.323 / −0.434 ns | −2.141 / −0.874 ns |
-| Hold slack after grt | +0.143 ns | +0.097 ns |
-| Setup slack / max. frequency after extraction (stage 9) | −0.14 ns / 98.7 MHz | −0.35 ns / 96.7 MHz |
+| Setup slack: place / repair / CTS | −144.4 / −6.85 / −0.644 ns | −163.1 / −6.49 / −1.314 ns |
+| Setup slack: grt before / after repair | −1.323 / −0.434 ns | −2.210 / −1.748 ns |
+| Hold slack after grt | +0.143 ns | +0.121 ns |
+| Setup slack / max. frequency after extraction (stage 9) | −0.14 ns / 98.7 MHz | −1.20 ns / 89.3 MHz |
 | Wire length (global routing) | 2.91 m | 2.89 m |
-| Antenna violations → fixed (grt) | 91 → 0 | 122 → 0 |
-| Standard cells after grt | 44,364 | 44,520 |
+| Antenna violations → fixed (grt) | 91 → 0 | 120 → 0 |
+| Standard cells after grt | 44,364 | 44,421 |
 | Port environment (SDC) | inputs driven by `sg13g2_buf_4`, outputs 50 fF | inputs 1 ns edges, outputs 10 pF (board) |
-| SPI outputs (25 MHz, 30 mA pads, 10 pF, stage 9) | – | pad delay 2.9 ns, slack +10.6 ns (slow corner: 4.7 ns, +7.5 ns) |
-| Max slew / cap violations after grt | 8 / 0 (SRAM mask pins) | 9 / 0 (SRAM mask and data pins); no output pad violations (typ and slow) |
+| SPI outputs (25 MHz, 30 mA pads, 10 pF, stage 9, 2200 µm die) | – | pad delay 2.9 ns, slack +10.6 ns (slow corner: 4.7 ns, +7.5 ns) |
+| Max slew / cap violations after grt | 8 / 0 (SRAM mask pins) | 5 / 0 (SRAM mask and data pins); no output pad violations (typ and slow) |
 
-- **A third of the die is pad ring**: for a small design the pads, not the logic, set the chip size ("pad limited"). With 32 pads the ring could not be much shorter anyway.
-- **IR drop several times higher** (VDD 4.6×, VSS 2.5×): without pads the whole ring was the supply; now the current enters only at the four VDD and four VSS pads and flows through the straps and the core ring. Still below the usual 5 %. Caution: the IR analysis also reported plausible numbers *before* the straps existed (it places its voltage sources at the supply ports and apparently does not need a metal path from there), so it does not prove that the pads are connected. The straps are verified by the script check and in the layout; the final proof is LVS in the GDS stage.
+- **Half of the die is chip edge** (pad ring, bond pads, seal ring space; the core is 3.02 of 6.15 mm²): for a small design the pads, not the logic, set the chip size ("pad limited"). With 32 pads the ring could not be much shorter anyway.
+- **IR drop several times higher** (VDD 3.6×, VSS 2×): without pads the whole ring was the supply; now the current enters only at the four VDD and four VSS pads and flows through the straps and the core ring. Still below the usual 5 %. Caution: the IR analysis also reported plausible numbers *before* the straps existed (it places its voltage sources at the supply ports and apparently does not need a metal path from there), so it does not prove that the pads are connected. The straps are verified by the script check and in the layout, and LVS (stage `lvs`) matches, so every supply pad is connected to its net.
 - **Output pad choice (10 pF on the board)**: the rule is "the weakest pad that meets the requirement in every corner". Edge time (slew) at 10 pF, limit 3.5 ns (the library default):
 
   | Pad | typ | slow | |
@@ -709,8 +824,8 @@ Results, core only vs. whole chip (typical corner):
   The stronger pad costs no area (all are 80 × 180 µm) and hardly any power (charging 10 pF needs the same energy). It hardly makes the output earlier either (30 mA vs 16 mA: about 0.2 ns), its benefit is the slew. Ground bounce (supply noise from fast current changes through the bond wire inductance) is small with 7 outputs and 4 IOVSS pads (estimate: about 40 mV). Board recommendation: on traces longer than about 4 cm, a 22–33 Ω series resistor next to the chip damps ringing from the fast edges. For the receiving chip the pad size makes no difference: it sees the same 0 V / 3.3 V levels.
 
   Comparison with Croc (PULP platform, taped out on IHP SG13G2, tag `mlem-tapeout-final` of github.com/pulp-platform/croc): 30 mA for the 26 bidirectional GPIOs (`sg13g2_IOPadInOut30mA`) and the NeoPixel LED output, 16 mA for the 7 fixed outputs (JTAG TDO, UART TX, status, …), no 4 mA. Load: 15 pF on all outputs ("2 × 74HC inputs + 5 pF trace"). Timing is checked at the typical and fast corners only. With that setup 16 mA is acceptable; we also check the slow corner, where only 30 mA meets the slew limit at 10 pF. Why a research chip can skip the slow corner: a setup or slew problem only lowers the maximum clock (the clock comes from outside and can be slowed down), a hold problem breaks the chip at every frequency, so the fast corner (hold) is mandatory and the slow corner is optional. We check it because the slow corner tells the frequency the chip is guaranteed to reach.
-- **Timing is a bit worse with pads** (after extraction −0.35 vs. −0.14 ns), but the worst paths are the same long paths inside the core. The clock now comes through `pad_clk_i` (about 0.25 ns more latency), but that delay is the same for all flip-flops, so it does not change the skew. The difference comes from the optimizer taking different decisions on these paths (after CTS −1.26 vs. −0.64 ns).
-- **Open**: the bond pads (the opening in the passivation for the bond wire) and the seal ring are added in the GDS stage.
+- **Timing is worse with pads** (after extraction −1.20 vs. −0.14 ns), but the worst paths are the same long paths inside the core. The clock now comes through `pad_clk_i` (about 0.25 ns more latency), but that delay is the same for all flip-flops, so it does not change the skew. The difference comes from the optimizer taking different decisions on these paths (after CTS −1.31 vs. −0.64 ns, after the last repair −1.75 vs. −0.43 ns).
+- **Bond pads and seal ring**: the bond pads (the opening in the passivation for the bond wire) are placed in the floorplan, the seal ring is added in the `gds` stage (see [Stage 10](#stage-10-sign-off-lec-gds-drc-lvs)).
 
 To look at the pad ring in the GUI: `load_checkpoint 2_pdn`, then `gui::zoom_to 0 0 700 700` (lower left corner: corner cell, power pads, fillers, the straps from the core ring to the pad rails). `gui::highlight_net IOVDD` shows one of the four rings.
 
