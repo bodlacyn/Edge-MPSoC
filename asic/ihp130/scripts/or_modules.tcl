@@ -5,7 +5,7 @@
 #   source scripts/or_setup.tcl
 #   load_checkpoint 4_place
 #   source scripts/or_modules.tcl
-# Every top-level module gets its own highlight colour, and a table with the
+# Every top-level module gets its own fixed highlight colour (step 4), and a table with the
 # cell count and area per module is printed (and written to
 # build/pnr/reports/modules.rpt). Also works without the GUI (table only).
 #
@@ -151,18 +151,42 @@ close $f
 set f [open "$pnr_dir/reports/modules.rpt"]; puts -nonewline [read $f]; close $f
 
 # --- step 4: colour the modules in the GUI -----------------------------------
-# The GUI has 8 highlight groups (0..7), each with its own colour.
+# The GUI has 8 highlight groups (0..7), each with its own fixed colour. Every
+# module has its own group (fixed, not by size), so a module has the same
+# colour in every layout and the legend of a figure stays valid:
+#   0 light green  i_npu_top            NPU (DMAs, FIFOs, stub or BNN core + buffers)
+#   1 yellow       i_ram_exec_slave_0   code SRAM
+#   2 cyan         i_ram_data_slave_3   data SRAM
+#   3 magenta      i_xbar               AXI crossbar
+#   4 red          i_data_sampler       data sampler
+#   5 dark green   i_cpu_picorv32       PicoRV32
+#   6 purple       u_axi_spi_slave      SPI slave
+#   7 blue         i_ram_input_slave_4  input SRAM (BNN, BnnSplit=1)
+# A module that is not in this list is not coloured (a warning is printed).
+set module_group {
+   i_npu_top           0
+   i_ram_exec_slave_0  1
+   i_ram_data_slave_3  2
+   i_xbar              3
+   i_data_sampler      4
+   i_cpu_picorv32      5
+   u_axi_spi_slave     6
+   i_ram_input_slave_4 7
+}
 if {![gui::enabled]} {
    puts "(no GUI: table only)"
 } else {
    gui::clear_highlights -1
    array set members {}
    foreach name [array names module] { lappend members($module($name)) $name }
-   set group 0
    foreach m $mods {
-      if {[string index $m 0] eq "(" || $group > 7} continue
+      if {[string index $m 0] eq "("} continue
+      if {![dict exists $module_group $m]} {
+         puts "WARNING: module $m has no colour (add it to module_group)"
+         continue
+      }
+      set group [dict get $module_group $m]
       puts "Highlight group $group: $m"
       foreach name $members($m) { gui::highlight_inst $name $group }
-      incr group
    }
 }
