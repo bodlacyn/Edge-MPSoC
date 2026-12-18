@@ -2,7 +2,7 @@ Edge-MPSoC: A RISC-V System-on-Chip (SoC) framework for Edge AI including RTL mo
 
 ---
 
-![SoC block diagram](docs/soc_block_diagram.png)
+![SoC block diagram](docs/soc_block_diagram_updated.png)
 
 ---
 
