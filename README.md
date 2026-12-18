@@ -1,5 +1,4 @@
-Edge-MPSoC: A RISC-V System-on-Chip (SoC) framework for Edge AI including RTL modules, UVM verification, firmware compilation toolchain, register map generation, and open-source simulation infrastructure.
-
+Edge-MPSoC: Open-source SoC framework for edge AI, covering RTL design, simulation, UVM verification, firmware toolchains, register-map generation, and ASIC and FPGA reference flows.
 ---
 
 ![SoC block diagram](docs/soc_block_diagram_updated.png)
