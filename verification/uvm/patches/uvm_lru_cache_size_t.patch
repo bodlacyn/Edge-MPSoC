@@ -1,0 +1,12 @@
+diff --git a/src/base/uvm_lru_cache.svh b/src/base/uvm_lru_cache.svh
+index b737412..56b4db7 100644
+--- a/src/base/uvm_lru_cache.svh
++++ b/src/base/uvm_lru_cache.svh
+@@ -56,6 +56,7 @@
+ class uvm_lru_cache#(type KEY_T=int, type DATA_T=int) extends uvm_cache#(KEY_T, DATA_T);
+ 
+   typedef uvm_lru_cache#(KEY_T,DATA_T) this_type;
++  typedef int unsigned size_t;
+ 
+   `uvm_object_param_utils(uvm_lru_cache#(KEY_T, DATA_T))
+   `uvm_type_name_decl("uvm_lru_cache")
