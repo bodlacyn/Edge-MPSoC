@@ -64,8 +64,11 @@ verilator \
 
 cd obj_dir || exit
 
-./V${tb_top_name}
+./V${tb_top_name} ${UVM_TESTNAME:++UVM_TESTNAME=$UVM_TESTNAME}
+sim_rc=$?
 
 if [ "$wf" = 1 ]; then
     surfer dump.fst &
 fi
+
+exit $sim_rc
