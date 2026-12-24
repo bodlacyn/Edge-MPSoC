@@ -293,7 +293,7 @@ module soc #(
 		    .DataWidth ( SocDataWidth ),
 		    .IdWidth   ( 8 ),
 		    .MemDepth  ( 1024 ),
-		    .InitFile  ( "/home/mikail/digital-design/Edge-MPSoC/app/firmware.hex" ),
+		    .InitFile  ( "../app/firmware.hex" ),
 		    .axi_req_t ( mst_req_t ),
 		    .axi_resp_t( mst_resp_t )
 		    ) i_ram_exec_slave_0 (
@@ -346,7 +346,7 @@ module soc #(
 		    .DataWidth ( SocDataWidth ),
 		    .IdWidth   ( 8 ),
 		    .MemDepth  ( 1024 ),
-		    .InitFile  ( "/home/mikail/digital-design/Edge-MPSoC/modules/sram_node/sram_init.mem" ),
+		    .InitFile  ( "../modules/sram_node/sram_init.mem" ),
 		    .axi_req_t ( mst_req_t ),
 		    .axi_resp_t( mst_resp_t )
 		    ) i_ram_data_slave_3 (
