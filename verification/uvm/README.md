@@ -59,6 +59,8 @@ export UVM_HOME=/path/to/uvm-verilator/src
 
 ## Required UVM workaround for Verilator 5.052
 
+`scripts/setup_uvm.sh` (repo root) clones `uvm-verilator` and applies this patch automatically (`verification/uvm/patches/uvm_lru_cache_size_t.patch`). The manual steps below are only needed if you prefer to do it by hand.
+
 Verilator 5.052 can fail to resolve the inherited `size_t` typedef used by `uvm_lru_cache`. The following small compatibility workaround is required for this setup.
 
 Open:

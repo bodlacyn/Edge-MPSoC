@@ -138,10 +138,11 @@ export VERILATOR_ROOT=$HOME/verilator-5.052/share/verilator
 
 ## UVM Verification
 
-See the [UVM README](verification/uvm/) for setup (`UVM_HOME`, including the required `uvm_lru_cache.svh` `size_t` patch). With `uvm-verilator` cloned next to this repo (`../uvm-verilator`), run:
+One-time setup: clone `uvm-verilator` next to this repo and apply the `size_t` workaround that Verilator 5.052 needs (see the [UVM README](verification/uvm/) for details):
 
 ```bash
-./run_soc_tb.sh soc_uvm_tb
+scripts/setup_uvm.sh          # clones ../uvm-verilator and applies verification/uvm/patches/uvm_lru_cache_size_t.patch
+./run_soc_tb.sh soc_uvm_tb    # UVM_HOME defaults to ../uvm-verilator/src
 ```
 
 ---
