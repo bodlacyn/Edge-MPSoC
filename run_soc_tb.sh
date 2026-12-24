@@ -1,13 +1,27 @@
 #!/bin/bash
+# Usage: ./run_soc_tb.sh [soc_tb|soc_uvm_tb] [wf]
+#   soc_tb      (default) plain SystemVerilog SoC testbench
+#   soc_uvm_tb  UVM testbench (needs uvm-verilator, see verification/uvm/README.md)
+#   wf          open the waveform in surfer afterwards
+# Environment:
+#   UVM_HOME  path to uvm-verilator/src (default: ../uvm-verilator/src)
+#   Verilator 5.052 must be first on PATH (older versions mis-simulate the AXI xbar)
 
 rm -rf obj_dir
 
-# Set PULP_AXI_PATH if not already set in the environment
-export UVM_HOME="/home/mikail/digital-design/uvm/uvm-verilator/src"
+export UVM_HOME="${UVM_HOME:-$(cd .. && pwd)/uvm-verilator/src}"
 
 tb_top_name=soc_tb
-#tb_top_name=soc_uvm_tb
 filelist=sources.f
+wf=0
+for arg in "$@"; do
+    case "$arg" in
+        soc_tb)     tb_top_name=soc_tb;     filelist=sources.f ;;
+        soc_uvm_tb) tb_top_name=soc_uvm_tb; filelist=sources_uvm.f ;;
+        wf)         wf=1 ;;
+        *) echo "unknown argument: $arg"; exit 1 ;;
+    esac
+done
 
 printf "\n\n"
 printf "Top module: ${tb_top_name}\n"
@@ -41,6 +55,6 @@ cd obj_dir || exit
 
 ./V${tb_top_name}
 
-if [ "$1" = "wf" ]; then
+if [ "$wf" = 1 ]; then
     surfer dump.fst &
 fi
