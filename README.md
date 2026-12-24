@@ -145,6 +145,23 @@ scripts/setup_uvm.sh          # clones ../uvm-verilator and applies verification
 ./run_soc_tb.sh soc_uvm_tb    # UVM_HOME defaults to ../uvm-verilator/src
 ```
 
+Select a test with `UVM_TESTNAME`, or run all of them with the regression script (builds once, prints PASS/FAIL per test, non-zero exit on any failure):
+
+```bash
+UVM_TESTNAME=soc_random_rw_test ./run_soc_tb.sh soc_uvm_tb
+scripts/run_uvm_tests.sh
+```
+
+| Test | What it checks |
+|---|---|
+| `soc_sram_read_write_test` | single 64-bit write and read-back in the data SRAM |
+| `soc_multi_addr_test` | 16 consecutive words plus the last word of the data SRAM |
+| `soc_overwrite_test` | repeated writes to one address always read back the newest value |
+| `soc_exec_sram_test` | write/read-back against the executable SRAM |
+| `soc_random_rw_test` | 64 pseudo-random writes across the data SRAM, then read-back of every address |
+
+The scoreboard compares each read with the last value written to that address; the run fails on any UVM error.
+
 ---
 
 ## FPGA Synthesis (Vivado)

@@ -72,12 +72,29 @@ module soc_uvm_tb;
    // ---------------------------
    // UVM Bootstrapper
    // ---------------------------
+   string testname;
+   uvm_report_server svr;
+
    initial begin
       // Publish the virtual interface handle to uvm_config_db
       uvm_config_db#(virtual cpu_bfm_if)::set(null, "*", "vif", bfm_vif);
 
-      // Kicks off UVM phase manager (test name can be passed via command line +UVM_TESTNAME=soc_dma_test)
-      //run_test("base_test");
-      run_test("soc_sram_read_write_test");
+      // Test selection: +UVM_TESTNAME=<test> (default: soc_sram_read_write_test)
+      if (!$value$plusargs("UVM_TESTNAME=%s", testname))
+         testname = "soc_sram_read_write_test";
+
+      // Do not $finish inside run_test: check the result first so the
+      // simulator exit code reflects pass/fail
+      uvm_root::get().set_finish_on_completion(0);
+      run_test(testname);
+
+      svr = uvm_report_server::get_server();
+      if (svr.get_severity_count(UVM_ERROR) + svr.get_severity_count(UVM_FATAL) > 0) begin
+         $display(">>>[TB] UVM TEST FAILED: %s", testname);
+         $fatal(1, "UVM errors reported");
+      end else begin
+         $display(">>>[TB] UVM TEST PASSED: %s", testname);
+      end
+      $finish;
    end
 endmodule

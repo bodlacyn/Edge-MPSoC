@@ -26,4 +26,4 @@
 build/
 work/
 *.build/
-*.work/
+*.work/uvm_logs/
