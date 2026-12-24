@@ -21,7 +21,7 @@ Edge-MPSoC: Open-source SoC framework for edge AI, covering RTL design, simulati
 
 Ensure the following tools and toolchains are installed on your system:
 
-* [Verilator](https://www.veripool.org/verilator/) – Verilog/SystemVerilog simulator (v5.020, v5.026, and v5.052 have been confirmed to work with this repo)
+* [Verilator](https://www.veripool.org/verilator/) – Verilog/SystemVerilog simulator (v5.020, v5.026, and v5.052 have been confirmed to work with this repo; **v5.032 (the Debian/Ubuntu package) mis-simulates the AXI crossbar and the SoC testbench times out on the first write** – build 5.052 from source, see below)
 * [Surfer](https://surfer-project.org/) – Waveform viewer
 * [PeakRDL](https://github.com/SystemRDL/PeakRDL) – SystemRDL toolchain for register generation
 * [RISC-V GCC Toolchain](https://github.com/riscv-collab/riscv-gnu-toolchain) – Cross-compiler toolchain for RISC-V target architectures
@@ -112,13 +112,37 @@ Execute the SoC testbench runner script:
 
 # Run simulation with waveforms (launches Surfer viewer)
 ./run_soc_tb.sh wf
+
+# Run the UVM testbench instead (see "UVM Verification")
+./run_soc_tb.sh soc_uvm_tb
 ```
+
+The script stops with an error if it detects Verilator 5.032.
+
+### Building Verilator 5.052 from source
+
+If your distribution ships an older Verilator, install 5.052 into a local prefix and put it first on `PATH`:
+
+```bash
+git clone --depth 1 --branch v5.052 https://github.com/verilator/verilator
+cd verilator && autoconf
+./configure --prefix=$HOME/verilator-5.052
+make -j$(nproc) && make install
+export PATH=$HOME/verilator-5.052/bin:$PATH
+export VERILATOR_ROOT=$HOME/verilator-5.052/share/verilator
+```
+
+(Build dependencies on Debian/Ubuntu: `autoconf flex bison help2man g++ perl`.)
 
 ---
 
 ## UVM Verification
 
-See the [UVM README](verification/uvm/) for setup (`UVM_HOME`) and running the UVM testbench.
+See the [UVM README](verification/uvm/) for setup (`UVM_HOME`, including the required `uvm_lru_cache.svh` `size_t` patch). With `uvm-verilator` cloned next to this repo (`../uvm-verilator`), run:
+
+```bash
+./run_soc_tb.sh soc_uvm_tb
+```
 
 ---
 

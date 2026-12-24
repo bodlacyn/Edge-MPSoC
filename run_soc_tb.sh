@@ -7,6 +7,17 @@
 #   UVM_HOME  path to uvm-verilator/src (default: ../uvm-verilator/src)
 #   Verilator 5.052 must be first on PATH (older versions mis-simulate the AXI xbar)
 
+vl_ver=$(verilator --version 2>/dev/null | awk '{print $2}')
+case "$vl_ver" in
+    5.032)
+        echo "ERROR: Verilator $vl_ver mis-simulates the AXI crossbar (the testbench times out on the first write)."
+        echo "       Use Verilator 5.052; see 'Building Verilator 5.052 from source' in README.md."
+        exit 1 ;;
+    5.020|5.026|5.052) ;;
+    "") echo "ERROR: verilator not found on PATH"; exit 1 ;;
+    *) echo "WARNING: Verilator $vl_ver is untested with this repo (tested: 5.020, 5.026, 5.052)." ;;
+esac
+
 rm -rf obj_dir
 
 export UVM_HOME="${UVM_HOME:-$(cd .. && pwd)/uvm-verilator/src}"
