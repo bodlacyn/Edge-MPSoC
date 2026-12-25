@@ -57,42 +57,11 @@ For the simulation script in this project, `UVM_HOME` must point to the UVM `src
 export UVM_HOME=/path/to/uvm-verilator/src
 ```
 
-## Required UVM workaround for Verilator 5.052
+## UVM workaround for Verilator 5.052 (handled by the repo)
 
-`scripts/setup_uvm.sh` (repo root) clones `uvm-verilator` and applies this patch automatically (`verification/uvm/patches/uvm_lru_cache_size_t.patch`). The manual steps below are only needed if you prefer to do it by hand.
+Verilator 5.052 can fail to resolve the inherited `size_t` typedef used by `uvm_lru_cache` (`Reference to 'size_t' before declaration`). The repo handles this without touching the UVM checkout: `verification/uvm/overlay/base/uvm_lru_cache.svh` is the library file plus one `typedef int unsigned size_t;` line, and the file lists (`sources.f`, `sources_uvm.f`) put `verification/uvm/overlay` before `$UVM_HOME` in the include path. See `verification/uvm/overlay/README.md`.
 
-Verilator 5.052 can fail to resolve the inherited `size_t` typedef used by `uvm_lru_cache`. The following small compatibility workaround is required for this setup.
-
-Open:
-
-```text
-$UVM_HOME/base/uvm_lru_cache.svh
-```
-
-Find:
-
-```systemverilog
-class uvm_lru_cache#(type KEY_T=int, type DATA_T=int) extends uvm_cache#(KEY_T, DATA_T);
-
-  typedef uvm_lru_cache#(KEY_T,DATA_T) this_type;
-```
-
-Add a local `size_t` typedef immediately after `this_type`:
-
-```systemverilog
-class uvm_lru_cache#(type KEY_T=int, type DATA_T=int) extends uvm_cache#(KEY_T, DATA_T);
-
-  typedef uvm_lru_cache#(KEY_T,DATA_T) this_type;
-  typedef int unsigned size_t;
-```
-
-This avoids the Verilator error:
-
-```text
-Reference to 'size_t' before declaration
-```
-
-The workaround is specific to this Verilator 5.052/UVM 2020.3.2 combination and should be reapplied when a fresh UVM checkout is created.
+`scripts/setup_uvm.sh` clones `uvm-verilator` at the commit pinned in `tools.conf` and leaves it unmodified, so re-running it is always safe and the version stays fixed.
 
 ## Build and run
 

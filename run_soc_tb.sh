@@ -4,18 +4,30 @@
 #   soc_uvm_tb  UVM testbench (needs uvm-verilator, see verification/uvm/README.md)
 #   wf          open the waveform in surfer afterwards
 # Environment:
-#   UVM_HOME  path to uvm-verilator/src (default: ../uvm-verilator/src)
-#   Verilator 5.052 must be first on PATH (older versions mis-simulate the AXI xbar)
+#   UVM_HOME  path to uvm-verilator/src (default: ../uvm-verilator/src, see scripts/setup_uvm.sh)
+#   UVM_TESTNAME  UVM test to run (default: soc_sram_read_write_test)
+# Tool versions are pinned in tools.conf. If the pinned Verilator is installed in
+# $VERILATOR_PREFIX (scripts/setup_verilator.sh) it is used automatically.
+
+cd "$(dirname "$0")" || exit 1
+source ./tools.conf
+
+# Prefer the pinned local Verilator over whatever is on PATH
+if [ -x "$VERILATOR_PREFIX/bin/verilator" ]; then
+    export PATH="$VERILATOR_PREFIX/bin:$PATH"
+    export VERILATOR_ROOT="$VERILATOR_PREFIX/share/verilator"
+fi
 
 vl_ver=$(verilator --version 2>/dev/null | awk '{print $2}')
-case "$vl_ver" in
-    5.032)
-        echo "ERROR: Verilator $vl_ver mis-simulates the AXI crossbar (the testbench times out on the first write)."
-        echo "       Use Verilator 5.052; see 'Building Verilator 5.052 from source' in README.md."
-        exit 1 ;;
-    5.020|5.026|5.052) ;;
-    "") echo "ERROR: verilator not found on PATH"; exit 1 ;;
-    *) echo "WARNING: Verilator $vl_ver is untested with this repo (tested: 5.020, 5.026, 5.052)." ;;
+if [ -z "$vl_ver" ]; then
+    echo "ERROR: verilator not found. Run scripts/setup_verilator.sh (installs $VERILATOR_VERSION)."; exit 1
+fi
+case " $VERILATOR_BAD " in *" $vl_ver "*)
+    echo "ERROR: Verilator $vl_ver mis-simulates the AXI crossbar (the testbench times out on the first write)."
+    echo "       Run scripts/setup_verilator.sh to install the pinned $VERILATOR_VERSION."; exit 1 ;;
+esac
+case " $VERILATOR_TESTED " in *" $vl_ver "*) ;; *)
+    echo "WARNING: Verilator $vl_ver is untested with this repo (tested: $VERILATOR_TESTED)." ;;
 esac
 
 rm -rf obj_dir

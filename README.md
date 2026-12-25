@@ -21,7 +21,7 @@ Edge-MPSoC: Open-source SoC framework for edge AI, covering RTL design, simulati
 
 Ensure the following tools and toolchains are installed on your system:
 
-* [Verilator](https://www.veripool.org/verilator/) – Verilog/SystemVerilog simulator (v5.020, v5.026, and v5.052 have been confirmed to work with this repo; **v5.032 (the Debian/Ubuntu package) mis-simulates the AXI crossbar and the SoC testbench times out on the first write** – build 5.052 from source, see below)
+* [Verilator](https://www.veripool.org/verilator/) – Verilog/SystemVerilog simulator. The tested version is pinned in [`tools.conf`](tools.conf) (5.052); `scripts/setup_verilator.sh` installs it locally and `run_soc_tb.sh` uses it automatically. Version 5.032 (the Debian/Ubuntu package) mis-simulates the AXI crossbar and is rejected by the script.
 * [Surfer](https://surfer-project.org/) – Waveform viewer
 * [PeakRDL](https://github.com/SystemRDL/PeakRDL) – SystemRDL toolchain for register generation
 * [RISC-V GCC Toolchain](https://github.com/riscv-collab/riscv-gnu-toolchain) – Cross-compiler toolchain for RISC-V target architectures
@@ -117,31 +117,24 @@ Execute the SoC testbench runner script:
 ./run_soc_tb.sh soc_uvm_tb
 ```
 
-The script stops with an error if it detects Verilator 5.032.
+The script stops with an error on a Verilator version known to be bad (5.032) and warns on untested ones. All tool versions live in [`tools.conf`](tools.conf).
 
-### Building Verilator 5.052 from source
-
-If your distribution ships an older Verilator, install 5.052 into a local prefix and put it first on `PATH`:
+### Installing the pinned Verilator
 
 ```bash
-git clone --depth 1 --branch v5.052 https://github.com/verilator/verilator
-cd verilator && autoconf
-./configure --prefix=$HOME/verilator-5.052
-make -j$(nproc) && make install
-export PATH=$HOME/verilator-5.052/bin:$PATH
-export VERILATOR_ROOT=$HOME/verilator-5.052/share/verilator
+scripts/setup_verilator.sh     # builds the version in tools.conf into ~/.local/verilator-<version>; safe to re-run
 ```
 
-(Build dependencies on Debian/Ubuntu: `autoconf flex bison help2man g++ perl`.)
+`run_soc_tb.sh` finds that install automatically, so no `PATH` changes are needed. (Build dependencies on Debian/Ubuntu: `autoconf flex bison help2man g++ perl`.) To install elsewhere, set `VERILATOR_PREFIX` before running the setup script and the run script.
 
 ---
 
 ## UVM Verification
 
-One-time setup: clone `uvm-verilator` next to this repo and apply the `size_t` workaround that Verilator 5.052 needs (see the [UVM README](verification/uvm/) for details):
+One-time setup: clone `uvm-verilator` at the commit pinned in `tools.conf` (the checkout is left unmodified; the Verilator 5.052 `size_t` workaround lives in [`verification/uvm/overlay`](verification/uvm/overlay) and is picked up through the include path):
 
 ```bash
-scripts/setup_uvm.sh          # clones ../uvm-verilator and applies verification/uvm/patches/uvm_lru_cache_size_t.patch
+scripts/setup_uvm.sh          # clones ../uvm-verilator at the pinned commit
 ./run_soc_tb.sh soc_uvm_tb    # UVM_HOME defaults to ../uvm-verilator/src
 ```
 
