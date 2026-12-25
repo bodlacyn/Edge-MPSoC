@@ -6,6 +6,7 @@
 +incdir+./include
 
 // uvm paths
++incdir+verification/uvm/overlay
 +incdir+$UVM_HOME
 +incdir+verification/uvm/
 +incdir+verification/uvm/env

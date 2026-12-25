@@ -1,25 +1,27 @@
 #!/bin/bash
-# Clone uvm-verilator (UVM 2020.3.2, Verilator branch) next to this repo and
-# apply the size_t workaround needed by Verilator 5.052.
+# Clone uvm-verilator at the commit pinned in tools.conf, next to this repo.
+# The checkout is NOT modified: the Verilator 5.052 size_t workaround lives in
+# verification/uvm/overlay and is put first in the include path by the file lists.
 # Usage: scripts/setup_uvm.sh [target_dir]   (default: ../uvm-verilator)
 set -euo pipefail
-
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+source "$repo_root/tools.conf"
 target="${1:-$repo_root/../uvm-verilator}"
-patch="$repo_root/verification/uvm/patches/uvm_lru_cache_size_t.patch"
 
 if [ ! -d "$target/.git" ]; then
-    git clone --depth 1 --branch uvm-2020-3.2-vlt \
-        https://github.com/chipsalliance/uvm-verilator.git "$target"
+    git clone --branch "$UVM_BRANCH" "$UVM_URL" "$target"
 fi
+git -C "$target" fetch -q origin "$UVM_REF" 2>/dev/null || true
+git -C "$target" checkout -q "$UVM_REF"
 
-if git -C "$target" apply --check "$patch" 2>/dev/null; then
-    git -C "$target" apply "$patch"
-    echo "Applied $(basename "$patch")"
-elif git -C "$target" apply --check --reverse "$patch" 2>/dev/null; then
-    echo "Patch already applied"
+# The overlay replaces one library file; make sure it still matches the pinned version
+# apart from the added workaround line.
+if ! diff <(git -C "$target" show HEAD:src/base/uvm_lru_cache.svh) \
+          "$repo_root/verification/uvm/overlay/base/uvm_lru_cache.svh" \
+     | grep -v '^[<>] *\(//.*size_t\|typedef int unsigned size_t;\)' | grep -qE '^[<>]'; then
+    :
 else
-    echo "ERROR: patch does not apply to $target"; exit 1
+    echo "WARNING: verification/uvm/overlay/base/uvm_lru_cache.svh differs from the pinned UVM beyond the size_t line"
 fi
 
-echo "UVM ready. Run: UVM_HOME=$(cd "$target" && pwd)/src ./run_soc_tb.sh soc_uvm_tb"
+echo "UVM $(git -C "$target" rev-parse --short HEAD) ready (unmodified). Run: ./run_soc_tb.sh soc_uvm_tb"
