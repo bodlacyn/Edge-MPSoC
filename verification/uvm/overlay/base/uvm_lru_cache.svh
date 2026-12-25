@@ -56,7 +56,7 @@
 class uvm_lru_cache#(type KEY_T=int, type DATA_T=int) extends uvm_cache#(KEY_T, DATA_T);
 
   typedef uvm_lru_cache#(KEY_T,DATA_T) this_type;
-  // Verilator 5.052 workaround (added by Edge-MPSoC): local size_t, see verification/uvm/overlay/README.md
+  // Edge-MPSoC workaround for size_t with the pinned simulator, see verification/uvm/overlay/README.md
   typedef int unsigned size_t;
 
   `uvm_object_param_utils(uvm_lru_cache#(KEY_T, DATA_T))
